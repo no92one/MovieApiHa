@@ -7,7 +7,7 @@ using MovieApi.Endpoints;
 var builder = WebApplication.CreateBuilder(args);
 
 // Repositories
-builder.Services.AddScoped<MovieRepository>();
+builder.Services.AddScoped<IMovieRepository, MovieRepository>();
 builder.Services.AddScoped<UserRepository>();
 
 // Lösenordshashning
