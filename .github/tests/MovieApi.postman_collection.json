@@ -218,7 +218,20 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Status code is 200\", function () {\r\n    pm.response.to.have.status(200);\r\n});\r\n\r\npm.test(\"Login was successful\", function () {\r\n    const data = pm.response.json();\r\n\r\n    pm.expect(data.message).to.eql(\"Login successful.\");\r\n    pm.expect(data.user.username).to.eql(\"student1\");\r\n});\r\n\r\npm.test(\"Session cookie is returned\", function () {\r\n    const cookies = pm.response.headers.get(\"Set-Cookie\");\r\n\r\n    pm.expect(cookies).to.include(\"MovieApi.Session\");\r\n});"
+                      "pm.test(\"Status code is 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "",
+                      "pm.test(\"Login was successful\", function () {",
+                      "    const data = pm.response.json();",
+                      "",
+                      "    pm.expect(data.message).to.eql(\"Login successful.\");",
+                      "    pm.expect(data.user.username).to.eql(\"student1\");",
+                      "});",
+                      "",
+                      "pm.test(\"Session cookie is returned\", function () {",
+                      "    pm.expect(pm.cookies.has(\"MovieApi.Session\")).to.be.true;",
+                      "});"
                     ]
                   }
                 }
@@ -721,7 +734,21 @@
                   "script": {
                     "type": "text/javascript",
                     "exec": [
-                      "pm.test(\"Login returns 200\", function () {\r\n    pm.response.to.have.status(200);\r\n});\r\n\r\npm.test(\"Correct user is logged in\", function () {\r\n    const data = pm.response.json();\r\n\r\n    pm.expect(data.user.username).to.eql(\r\n        pm.environment.get(\"testUsername\")\r\n    );\r\n});\r\n\r\npm.test(\"Session cookie exists\", function () {\r\n    const cookie = pm.response.headers.get(\"Set-Cookie\");\r\n\r\n    pm.expect(cookie).to.include(\"MovieApi.Session\");\r\n});"
+                      "pm.test(\"Login returns 200\", function () {",
+                      "    pm.response.to.have.status(200);",
+                      "});",
+                      "",
+                      "pm.test(\"Correct user is logged in\", function () {",
+                      "    const data = pm.response.json();",
+                      "",
+                      "    pm.expect(data.user.username).to.eql(",
+                      "        pm.environment.get(\"testUsername\")",
+                      "    );",
+                      "});",
+                      "",
+                      "pm.test(\"Session cookie exists\", function () {",
+                      "    pm.expect(pm.cookies.has(\"MovieApi.Session\")).to.be.true;",
+                      "});"
                     ]
                   }
                 }
