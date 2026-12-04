@@ -10,42 +10,13 @@ public static class MovieEndpoints
     {
         var movies = app.MapGroup("/api/movies");
 
-        movies.MapGet("", async (MovieRepository repository) =>
-        {
-            List<Movie> result =
-                await repository.GetMoviesAsync();
-
-            return Results.Ok(result);
-        });
+        movies.MapGet("", GetAllMovies);
         
-        movies.MapGet("/{id}", async (
-            int id,
-            MovieRepository repository) =>
-        {
-            if (id <= 0)
-            {
-                return Results.BadRequest(new
-                {
-                    message = "ID must be greater than zero."
-                });
-            }
-
-            Movie? movie = await repository.GetMovieAsync(id);
-
-            if (movie is null)
-            {
-                return Results.NotFound(new
-                {
-                    message = "Movie not found."
-                });
-            }
-
-            return Results.Ok(movie);
-        });
+        movies.MapGet("/{id}", GetMovieByIdAsync);
         
         movies.MapPost("", async (
             CreateMovieDto data,
-            MovieRepository repository) =>
+            IMovieRepository repository) =>
         {
             if (string.IsNullOrWhiteSpace(data.Title) ||
                 string.IsNullOrWhiteSpace(data.Director) ||
@@ -67,7 +38,7 @@ public static class MovieEndpoints
         
         movies.MapDelete("/{id}", async (
             string id,
-            MovieRepository repository) =>
+            IMovieRepository repository) =>
         {
             if (!int.TryParse(id, out int movieId) || movieId <= 0)
             {
@@ -93,7 +64,7 @@ public static class MovieEndpoints
         movies.MapPut("/{id}", async (
             int id,
             UpdateMovieDto data,
-            MovieRepository repository) =>
+            IMovieRepository repository) =>
         {
             if (id <= 0 ||
                 string.IsNullOrWhiteSpace(data.Title) ||
@@ -119,7 +90,7 @@ public static class MovieEndpoints
         movies.MapPatch("/{id}", async (
             int id,
             PatchMovieDto data,
-            MovieRepository repository) =>
+            IMovieRepository repository) =>
         {
             if (id <= 0 ||
                 (data.Title is not null &&
@@ -145,5 +116,38 @@ public static class MovieEndpoints
             return Results.Ok(movie);
         });
         
+    }
+    
+    public static async Task<IResult> GetAllMovies(IMovieRepository repository)
+    {
+        List<Movie> result =
+            await repository.GetMoviesAsync();
+
+        return Results.Ok(result);
+    }
+    
+    public static async Task<IResult> GetMovieByIdAsync(
+        int id,
+        IMovieRepository repository)
+    {
+        if (id <= 0)
+        {
+            return Results.BadRequest(new
+            {
+                message = "ID must be greater than zero."
+            });
+        }
+
+        Movie? movie = await repository.GetMovieAsync(id);
+
+        if (movie is null)
+        {
+            return Results.NotFound(new
+            {
+                message = "Movie not found."
+            });
+        }
+
+        return Results.Ok(movie);
     }
 }

@@ -4,7 +4,7 @@ using MySqlConnector;
 
 namespace MovieApi.Repositories;
 
-public class MovieRepository
+public class MovieRepository : IMovieRepository
 {
     private readonly string _connectionString;
 
