@@ -130,7 +130,7 @@ jobs:
       - name: Run Postman tests
         run: |
           newman run .github/tests/MovieApi.postman_collection.json \
-            --env-var "base_Url=http://127.0.0.1:5000" \
+            --env-var "base_url=http://127.0.0.1:5000" \
             --reporters cli
 
       - name: Print API logs on failure
