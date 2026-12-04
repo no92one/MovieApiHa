@@ -131,6 +131,8 @@ jobs:
         run: |
           newman run .github/tests/MovieApi.postman_collection.json \
             --env-var "Base_URL=http://127.0.0.1:5000" \
+            --env-var "testUsername=testuser" \
+            --env-var "testPassword=testpassword" \
             --reporters cli
 
       - name: Print API logs on failure
