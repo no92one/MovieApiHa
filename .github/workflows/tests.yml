@@ -1,0 +1,143 @@
+name: .NET CI - Tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+
+  # ==========================================
+  # JOB 1 - UNIT TESTS
+  # ==========================================
+
+  unit-tests:
+    name: Run Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore MovieApi.UnitTests/
+
+      - name: Run unit tests
+        run: dotnet test MovieApi.UnitTests/ --no-restore --configuration Release
+
+
+  # ==========================================
+  # JOB 2 - POSTMAN API TESTS
+  # ==========================================
+
+  api-tests:
+    name: Run Postman Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mysql:
+        image: mysql:8.4
+
+        env:
+          MYSQL_ROOT_PASSWORD: "kurslosenord"
+          MYSQL_ROOT_HOST: "%"
+          MYSQL_DATABASE: "movie_api"
+
+        ports:
+          - 3306:3306
+
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    env:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://127.0.0.1:5000
+      ConnectionStrings__DefaultConnection: "Server=127.0.0.1;Port=3306;Database=movie_api;User ID=root;Password=kurslosenord;"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install Newman
+        run: npm install -g newman@6
+
+      - name: Initialize MySQL database
+        run: |
+          docker exec -i ${{ job.services.mysql.id }} \
+            mysql -u root -pkurslosenord movie_api \
+            < .github/database/init.sql
+
+      - name: Restore dependencies
+        run: dotnet restore MovieApi/
+
+      - name: Build REST API
+        run: dotnet build MovieApi/ --no-restore --configuration Release
+
+      - name: Start REST API
+        run: |
+          dotnet run \
+            --project MovieApi/ \
+            --configuration Release \
+            --no-build \
+            --no-launch-profile \
+            > api.log 2>&1 &
+
+      - name: Wait for REST API
+        run: |
+          for i in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:5000/; then
+              echo "REST API is ready"
+              exit 0
+            fi
+
+            echo "Waiting for REST API..."
+            sleep 2
+          done
+
+          echo "REST API failed to start"
+          cat api.log
+          exit 1
+
+      - name: Run Postman tests
+        run: |
+          newman run .github/tests/MovieApi.postman_collection.json \
+            --env-var "Base_URL=http://127.0.0.1:5000" \
+            --env-var "testUsername=testuser" \
+            --env-var "testPassword=testpassword" \
+            --reporters cli
+
+      - name: Print API logs on failure
+        if: failure()
+        run: |
+          if [ -f api.log ]; then
+            cat api.log
+          fi
