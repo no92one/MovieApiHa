@@ -56,14 +56,14 @@ jobs:
 
         env:
           MYSQL_ROOT_PASSWORD: kurslosenord
+          MYSQL_ROOT_HOST: localhost
           MYSQL_DATABASE: movie_api
-          MYSQL_PASSWORD: kurslosenord
 
         ports:
           - 3306:3306
 
         options: >-
-          --health-cmd="mysql --protocol=TCP -h 127.0.0.1 -u root -p kurslosenord -D movie_api -e 'SELECT 1'"
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
@@ -93,7 +93,7 @@ jobs:
       - name: Initialize MySQL database
         run: |
           docker exec -i ${{ job.services.mysql.id }} \
-            mysql -u root -p kurslosenord movie_api \
+            mysql -u root -pkurslosenord movie_api \
             < .github/database/init.sql
 
       - name: Restore dependencies
