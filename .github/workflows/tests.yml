@@ -3,7 +3,7 @@ name: .NET CI - Tests
 on:
   pull_request:
     branches:
-      - main
+      - dev
     types:
       - opened
       - synchronize
@@ -180,11 +180,36 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # shell: bash adds pipefail, so a failing command is not hidden by tee.
       - name: Restore dependencies
-        run: dotnet restore MovieApi.UnitTests/
+        shell: bash
+        run: dotnet restore MovieApi.UnitTests/ 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+      - name: Build unit tests
+        shell: bash
+        run: dotnet build MovieApi.UnitTests/ --no-restore --configuration Release 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Run unit tests
-        run: dotnet test MovieApi.UnitTests/ --no-restore --configuration Release
+        id: tests
+        run: |
+          dotnet test MovieApi.UnitTests/ --no-build --configuration Release \
+            --logger "trx;LogFileName=unit.trx" \
+            --results-directory "$RUNNER_TEMP"
+
+      - name: Report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.tests.outcome }}
+        run: python3 .github/scripts/report.py unit
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-unit
+          path: ${{ runner.temp }}/reports
+          retention-days: 30
+          overwrite: true # lets a rerun replace the earlier report
 
   # ==========================================
   # JOB 2 - POSTMAN API TESTS
@@ -243,10 +268,12 @@ jobs:
             < .github/database/init.sql
 
       - name: Restore dependencies
-        run: dotnet restore MovieApi/
+        shell: bash
+        run: dotnet restore MovieApi/ 2>&1 | tee "$RUNNER_TEMP/build.log"
 
       - name: Build REST API
-        run: dotnet build MovieApi/ --no-restore --configuration Release
+        shell: bash
+        run: dotnet build MovieApi/ --no-restore --configuration Release 2>&1 | tee -a "$RUNNER_TEMP/build.log"
 
       - name: Start REST API
         run: |
@@ -255,7 +282,7 @@ jobs:
             --configuration Release \
             --no-build \
             --no-launch-profile \
-            > api.log 2>&1 &
+            > "$RUNNER_TEMP/api.log" 2>&1 &
 
       - name: Wait for REST API
         run: |
@@ -270,23 +297,41 @@ jobs:
           done
 
           echo "REST API failed to start"
-          cat api.log
+          cat "$RUNNER_TEMP/api.log"
           exit 1
 
       - name: Run Postman tests
+        id: newman
         run: |
           newman run .github/tests/MovieApi.postman_collection.json \
             --env-var "Base_URL=http://127.0.0.1:5000" \
             --env-var "testUsername=testuser" \
             --env-var "testPassword=testpassword" \
-            --reporters cli
+            --reporters cli,json \
+            --reporter-json-export "$RUNNER_TEMP/newman.json"
 
       - name: Print API logs on failure
         if: failure()
         run: |
-          if [ -f api.log ]; then
-            cat api.log
+          if [ -f "$RUNNER_TEMP/api.log" ]; then
+            cat "$RUNNER_TEMP/api.log"
           fi
+
+      - name: Report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.newman.outcome }}
+        run: python3 .github/scripts/report.py api
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-api
+          path: ${{ runner.temp }}/reports
+          retention-days: 30
+          overwrite: true # lets a rerun replace the earlier report
+
   # ==============================
   # Overview
   # ==============================
