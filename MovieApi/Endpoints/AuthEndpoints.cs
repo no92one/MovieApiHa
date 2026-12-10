@@ -9,7 +9,8 @@ public static class AuthEndpoints
 {
     public static void MapAuthEndpoints(this WebApplication app)
     {
-        var auth = app.MapGroup("/api/auth");
+        var auth = app.MapGroup("/api/auth")
+            .WithTags("Auth");
 
         auth.MapPost("/login", async (
             LoginDto data,
@@ -20,10 +21,9 @@ public static class AuthEndpoints
             if (string.IsNullOrWhiteSpace(data.Username) ||
                 string.IsNullOrWhiteSpace(data.Password))
             {
-                return Results.BadRequest(new
-                {
-                    message = "Username and password are required."
-                });
+                return Results.BadRequest(new MessageResponseDto(
+                    "Username and password are required."
+                ));
             }
 
             User? user = await repository.GetUserByUsernameAsync(
@@ -54,15 +54,21 @@ public static class AuthEndpoints
 
             await context.Session.CommitAsync();
 
-            return Results.Ok(new
-            {
-                message = "Login successful.",
-                user = new UserResponseDto(
+            return Results.Ok(new LoginResponseDto(
+                "Login successful.",
+                new UserResponseDto(
                     user.Id,
                     user.Username
                 )
-            });
-        });
+            ));
+        })
+            .WithName("Login")
+            .WithSummary("Log in")
+            .WithDescription("Verifies the credentials and starts a session. The session is kept in the MovieApi.Session cookie.")
+            .Accepts<LoginDto>("application/json")
+            .Produces<LoginResponseDto>(StatusCodes.Status200OK)
+            .Produces<MessageResponseDto>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status401Unauthorized);
         
         auth.MapGet("/login", async (
             HttpContext context,
@@ -89,15 +95,18 @@ public static class AuthEndpoints
                 return Results.Unauthorized();
             }
 
-            return Results.Ok(new
-            {
-                authenticated = true,
-                user = new UserResponseDto(
+            return Results.Ok(new AuthStatusResponseDto(
+                true,
+                new UserResponseDto(
                     user.Id,
                     user.Username
                 )
-            });
-        });
+            ));
+        })
+            .WithName("GetLoginStatus")
+            .WithSummary("Get the logged-in user")
+            .Produces<AuthStatusResponseDto>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized);
         
         auth.MapDelete("/login", async (HttpContext context) =>
         {
@@ -108,6 +117,9 @@ public static class AuthEndpoints
             await context.Session.CommitAsync();
 
             return Results.NoContent();
-        });
+        })
+            .WithName("Logout")
+            .WithSummary("Log out")
+            .Produces(StatusCodes.Status204NoContent);
     }
 }

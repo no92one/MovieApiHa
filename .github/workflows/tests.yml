@@ -265,7 +265,7 @@ jobs:
         run: |
           docker exec -i ${{ job.services.mysql.id }} \
             mysql -u root -pkurslosenord movie_api \
-            < .github/database/init.sql
+            < database/init.sql
 
       - name: Restore dependencies
         shell: bash

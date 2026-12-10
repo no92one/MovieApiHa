@@ -1,0 +1,28 @@
+# MySQL for local development. Reads MYSQL_ROOT_PASSWORD and MYSQL_PORT from .env
+#
+#   cp .env.example .env     # then set a password
+#   docker compose up -d --build
+#
+# To rerun database/init.sql from scratch: docker compose down -v && docker compose up -d --build
+
+services:
+  mysql:
+    build: ./database
+    container_name: movieapi-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_ROOT_HOST: "%"
+      MYSQL_DATABASE: movie_api
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mysql-data:

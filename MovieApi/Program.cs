@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Identity;
 using MovieApi.Models;
 using MovieApi.Repositories;
@@ -5,6 +6,32 @@ using MySqlConnector;
 using MovieApi.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Siffror måste skickas som JSON-tal (inte strängar), så att specen säger "integer"
+builder.Services.ConfigureHttpJsonOptions(options =>
+{
+    options.SerializerOptions.NumberHandling = JsonNumberHandling.Strict;
+});
+
+// OpenAPI-dokument (OpenAPI 3.1), serveras på /openapi/v1.json
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, context, cancellationToken) =>
+    {
+        document.Info.Title = "Movie API";
+        document.Info.Version = "v1";
+        document.Info.Description =
+            "API for managing movies and users. Authentication uses a session cookie (MovieApi.Session) set by POST /api/auth/login.";
+        return Task.CompletedTask;
+    });
+});
+
+// Anslutningssträngen läses från konfigurationen: user secrets i Development,
+// eller miljövariabeln ConnectionStrings__DefaultConnection (går före user secrets)
+string connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException(
+        "Connection string 'DefaultConnection' is not configured. " +
+        "Set it with: dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"<connection string>\" --project MovieApi");
 
 // Repositories
 builder.Services.AddScoped<IMovieRepository, MovieRepository>();
@@ -33,15 +60,26 @@ builder.Services.AddSession(options =>
 
 var app = builder.Build();
 
-app.MapGet("/", () => "Hello World!");
-
-app.MapGet("/test", () => "Jag är en annan endpoint, som ligger på /test");
-
-app.MapGet("/api/health/db", async (
-    IConfiguration configuration,
-    ILogger<Program> logger) =>
+if (app.Environment.IsDevelopment())
 {
-    string connectionString = "Server=localhost;Port=3306;Database=movie_api;User ID=root;Password=kurslosenord;";
+    // OpenAPI-specen som JSON
+    app.MapOpenApi();
+
+    // Swagger UI på /swagger, läser specen ovan
+    app.UseSwaggerUI(options =>
+    {
+        options.SwaggerEndpoint("/openapi/v1.json", "Movie API v1");
+    });
+}
+
+app.MapGet("/", () => "Hello World!")
+    .ExcludeFromDescription();
+
+app.MapGet("/test", () => "Jag är en annan endpoint, som ligger på /test")
+    .ExcludeFromDescription();
+
+app.MapGet("/api/health/db", async (ILogger<Program> logger) =>
+{
 
     try
     {
@@ -70,7 +108,12 @@ app.MapGet("/api/health/db", async (
             statusCode: 503
         );
     }
-});
+})
+    .WithTags("Health")
+    .WithName("CheckDatabaseHealth")
+    .WithSummary("Check the database connection")
+    .Produces(StatusCodes.Status200OK)
+    .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
 // Middleware
 app.UseRouting();
