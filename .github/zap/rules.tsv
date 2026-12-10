@@ -1,0 +1,6 @@
+# ZAP rule configuration, passed to zap-api-scan.py with -c.
+# One rule per line: <rule id><TAB><IGNORE|WARN|FAIL><TAB><reason>
+# The workflow fails on Medium and High risk alerts. To accept a false positive,
+# add its rule id (shown in the job summary) with IGNORE and say why.
+# Example:
+# 10021	IGNORE	API returns JSON only

@@ -1,6 +1,6 @@
 """Writes a job summary: one line on success, some detail on failure.
 
-Usage: report.py secrets|dependencies|sast|unit|api|overview
+Usage: report.py secrets|dependencies|sast|unit|api|zap|overview
 OUTCOME holds the outcome of the step being reported on.
 The summary and the raw tool output are also collected in $RUNNER_TEMP/reports,
 which the workflow uploads as an artifact.
@@ -22,6 +22,7 @@ RAW_FILES = {
     "sast": ["sast-alerts.tsv", "sarif/*.sarif"],
     "unit": ["build.log", "unit.trx"],
     "api": ["build.log", "api.log", "newman.json"],
+    "zap": ["build.log", "api.log", "zap-alerts.tsv", "zap/zap.json", "zap/zap.html"],
     "overview": [],
 }
 
@@ -147,6 +148,29 @@ def api():
     return failed(f"API tests: {len(items)} failure(s), {checks['total']} assertions run", listing(items), log_part)
 
 
+def zap():
+    log = "\n".join(read("api.log").splitlines()[-25:])
+    log_part = "**Last lines of the API log**\n\n" + block(log, 3000) if log else ""
+    if re.search(r"error [A-Z]+\d+:", read("build.log")):
+        return not_run("DAST scan", "build.log")
+    report = read("zap/zap.json")
+    if OUTCOME == "skipped" or not report:
+        return failed("DAST scan did not complete", "See the step log.", log_part)
+    alerts = [a for site in json.loads(report)["site"] for a in site["alerts"]]
+    low = [f"`{a['pluginid']}` {a['name']} ({a['count']})" for a in alerts if a["riskcode"] == "1"]
+    low_part = f"Low risk, not gating: {', '.join(low)}" if low else ""
+    if OUTCOME == "success":
+        return passed(f"**DAST (OWASP ZAP):** no Medium or High risk alerts. {low_part}".strip())
+    rows = [line.split("\t") for line in read("zap-alerts.tsv").splitlines() if line]
+    items = [f"**{risk}** `{rule}` {name} x{count}, e.g. `{example}`" for risk, rule, name, count, example in rows]
+    return failed(
+        f"DAST: {len(rows)} Medium or High risk alert(s)",
+        listing(items) or "See the step log.",
+        "**Next:** open zap.html in the report-zap artifact. To accept a false positive, "
+        "add the rule id with IGNORE to `.github/zap/rules.tsv`.",
+    )
+
+
 def overview():
     icons = {"success": "✅ passed", "failure": "❌ failed", "skipped": "⏭️ skipped", "cancelled": "⚪ cancelled"}
     names = {
@@ -155,6 +179,7 @@ def overview():
         "sast": "SAST (CodeQL)",
         "unit-tests": "Unit tests",
         "api-tests": "API tests",
+        "zap-scan": "DAST (OWASP ZAP)",
     }
     needs = json.loads(os.environ["NEEDS"])
     rows = [f"| {label} | {icons[needs[job]['result']]} |" for job, label in names.items()]
@@ -170,7 +195,7 @@ if __name__ == "__main__":
         for source in TEMP.glob(pattern):
             shutil.copy(source, reports / source.name)
 
-    text = {f.__name__: f for f in (secrets, dependencies, sast, unit, api, overview)}[kind]()
+    text = {f.__name__: f for f in (secrets, dependencies, sast, unit, api, zap, overview)}[kind]()
     (reports / f"{kind}.md").write_text(text + "\n", encoding="utf-8")
     with open(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/stdout"), "a", encoding="utf-8") as summary:
         summary.write(text + "\n")
