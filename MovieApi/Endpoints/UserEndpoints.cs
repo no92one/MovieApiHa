@@ -10,7 +10,8 @@ public static class UserEndpoints
 {
     public static void MapUserEndpoints(this WebApplication app)
     {
-        var users = app.MapGroup("/api/users");
+        var users = app.MapGroup("/api/users")
+            .WithTags("Users");
 
         users.MapPost("", async (
             CreateUserDto data,
@@ -24,10 +25,9 @@ public static class UserEndpoints
                 data.Password.Length < 10 ||
                 data.Password.Length > 128)
             {
-                return Results.BadRequest(new
-                {
-                    message = "Invalid registration data."
-                });
+                return Results.BadRequest(new MessageResponseDto(
+                    "Invalid registration data."
+                ));
             }
 
             string username = data.Username.Trim();
@@ -59,11 +59,17 @@ public static class UserEndpoints
             }
             catch (MySqlException ex) when (ex.Number == 1062)
             {
-                return Results.Conflict(new
-                {
-                    message = "Username is already taken."
-                });
+                return Results.Conflict(new MessageResponseDto(
+                    "Username is already taken."
+                ));
             }
-        });
+        })
+            .WithName("CreateUser")
+            .WithSummary("Register a new user")
+            .WithDescription("Username must be 3–50 characters and password 10–128 characters.")
+            .Accepts<CreateUserDto>("application/json")
+            .Produces<UserResponseDto>(StatusCodes.Status201Created)
+            .Produces<MessageResponseDto>(StatusCodes.Status400BadRequest)
+            .Produces<MessageResponseDto>(StatusCodes.Status409Conflict);
     }
 }

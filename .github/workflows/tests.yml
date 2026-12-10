@@ -221,37 +221,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
-    services:
-      mysql:
-        image: mysql:8.4
-
-        env:
-          MYSQL_ROOT_PASSWORD: "kurslosenord"
-          MYSQL_ROOT_HOST: "%"
-          MYSQL_DATABASE: "movie_api"
-
-        ports:
-          - 3306:3306
-
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
-
-    env:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://127.0.0.1:5000
-      ConnectionStrings__DefaultConnection: "Server=127.0.0.1;Port=3306;Database=movie_api;User ID=root;Password=kurslosenord;"
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -261,44 +233,9 @@ jobs:
       - name: Install Newman
         run: npm install -g newman@6
 
-      - name: Initialize MySQL database
-        run: |
-          docker exec -i ${{ job.services.mysql.id }} \
-            mysql -u root -pkurslosenord movie_api \
-            < .github/database/init.sql
-
-      - name: Restore dependencies
-        shell: bash
-        run: dotnet restore MovieApi/ 2>&1 | tee "$RUNNER_TEMP/build.log"
-
-      - name: Build REST API
-        shell: bash
-        run: dotnet build MovieApi/ --no-restore --configuration Release 2>&1 | tee -a "$RUNNER_TEMP/build.log"
-
-      - name: Start REST API
-        run: |
-          dotnet run \
-            --project MovieApi/ \
-            --configuration Release \
-            --no-build \
-            --no-launch-profile \
-            > "$RUNNER_TEMP/api.log" 2>&1 &
-
-      - name: Wait for REST API
-        run: |
-          for i in {1..30}; do
-            if curl --silent --fail http://127.0.0.1:5000/; then
-              echo "REST API is ready"
-              exit 0
-            fi
-
-            echo "Waiting for REST API..."
-            sleep 2
-          done
-
-          echo "REST API failed to start"
-          cat "$RUNNER_TEMP/api.log"
-          exit 1
+      # MySQL from database/Dockerfile, then the API on http://127.0.0.1:5000
+      - name: Start API with MySQL
+        uses: ./.github/actions/start-api
 
       - name: Run Postman tests
         id: newman
@@ -332,13 +269,97 @@ jobs:
           retention-days: 30
           overwrite: true # lets a rerun replace the earlier report
 
+  # ==========================================
+  # JOB 3 - DAST (OWASP ZAP)
+  # ==========================================
+
+  zap-scan:
+    name: DAST (OWASP ZAP)
+    needs: sast
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Start API with MySQL
+        uses: ./.github/actions/start-api
+
+      # API scan driven by the OpenAPI spec. Exit codes 0-2 mean the scan ran
+      # (with or without warnings), the gate below decides; 3 means ZAP failed.
+      - name: Run ZAP API scan
+        run: |
+          mkdir -p "$RUNNER_TEMP/zap"
+          chmod 777 "$RUNNER_TEMP/zap"
+          cp .github/zap/rules.tsv "$RUNNER_TEMP/zap/rules.tsv"
+
+          status=0
+          docker run --rm --network host \
+            -v "$RUNNER_TEMP/zap:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy:2.17.1 \
+            zap-api-scan.py \
+            -t http://127.0.0.1:5000/openapi/v1.json \
+            -f openapi \
+            -c rules.tsv \
+            -J zap.json \
+            -r zap.html || status=$?
+
+          if [ "$status" -ge 3 ]; then
+            echo "::error::ZAP could not complete the scan (exit code $status)"
+            exit 1
+          fi
+
+      # Fail on Medium and High risk alerts, except rules set to IGNORE in .github/zap/rules.tsv
+      - name: Fail on Medium or High alerts
+        id: gate
+        run: |
+          ignored=$(awk -F'\t' '!/^#/ && $2 == "IGNORE" { print $1 }' .github/zap/rules.tsv | jq -R . | jq -s .)
+
+          jq -r --argjson ignored "$ignored" '
+            .site[].alerts[]
+            | select((.riskcode | tonumber) >= 2)
+            | select(.pluginid as $id | $ignored | index($id) | not)
+            | [.riskdesc, .pluginid, .name, .count, "\(.instances[0].method) \(.instances[0].uri)"]
+            | @tsv' "$RUNNER_TEMP/zap/zap.json" > "$RUNNER_TEMP/zap-alerts.tsv"
+
+          if [ -s "$RUNNER_TEMP/zap-alerts.tsv" ]; then
+            echo "::error::DAST gate failed: Medium or High risk alerts"
+            cat "$RUNNER_TEMP/zap-alerts.tsv"
+            exit 1
+          fi
+
+          echo "DAST gate passed: no Medium or High risk alerts"
+
+      - name: Print API logs on failure
+        if: failure()
+        run: |
+          if [ -f "$RUNNER_TEMP/api.log" ]; then
+            cat "$RUNNER_TEMP/api.log"
+          fi
+
+      - name: Report
+        if: always()
+        env:
+          OUTCOME: ${{ steps.gate.outcome }}
+        run: python3 .github/scripts/report.py zap
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: report-zap
+          path: ${{ runner.temp }}/reports
+          retention-days: 30
+          overwrite: true # lets a rerun replace the earlier report
+
   # ==============================
   # Overview
   # ==============================
 
   overview:
     name: Overview
-    needs: [ secret-scan, dependency-scan, sast, unit-tests, api-tests ]
+    needs: [ secret-scan, dependency-scan, sast, unit-tests, api-tests, zap-scan ]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

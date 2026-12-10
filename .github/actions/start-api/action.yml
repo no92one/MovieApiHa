@@ -1,0 +1,69 @@
+name: Start API with MySQL
+description: >
+  Starts MySQL from database/Dockerfile with docker compose (which runs database/init.sql),
+  then builds and starts the REST API at http://127.0.0.1:5000 against it.
+  Writes build.log and api.log to $RUNNER_TEMP for the reports.
+
+runs:
+  using: composite
+  steps:
+    # A fresh password every run, so none has to be stored in the repository
+    - name: Generate database password
+      shell: bash
+      run: |
+        password=$(openssl rand -hex 16)
+        echo "::add-mask::$password"
+        echo "MYSQL_ROOT_PASSWORD=$password" >> "$GITHUB_ENV"
+        echo "ConnectionStrings__DefaultConnection=Server=127.0.0.1;Port=3306;Database=movie_api;User ID=root;Password=$password;" >> "$GITHUB_ENV"
+
+    # Same image as local development. --wait blocks until the health check passes.
+    - name: Start MySQL
+      shell: bash
+      run: docker compose up -d --build --wait
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: '10.0.x'
+
+    # pipefail (from shell: bash) stops tee from hiding a failing command
+    - name: Restore dependencies
+      shell: bash
+      run: dotnet restore MovieApi/ 2>&1 | tee "$RUNNER_TEMP/build.log"
+
+    - name: Build REST API
+      shell: bash
+      run: dotnet build MovieApi/ --no-restore --configuration Release 2>&1 | tee -a "$RUNNER_TEMP/build.log"
+
+    # Development, so that the OpenAPI spec is served at /openapi/v1.json
+    - name: Start REST API
+      shell: bash
+      env:
+        ASPNETCORE_ENVIRONMENT: Development
+        ASPNETCORE_URLS: http://127.0.0.1:5000
+      run: |
+        dotnet run \
+          --project MovieApi/ \
+          --configuration Release \
+          --no-build \
+          --no-launch-profile \
+          > "$RUNNER_TEMP/api.log" 2>&1 &
+
+    - name: Wait for REST API and database
+      shell: bash
+      run: |
+        for i in {1..30}; do
+          if curl --silent --fail http://127.0.0.1:5000/api/health/db; then
+            echo
+            echo "REST API and database are ready"
+            exit 0
+          fi
+
+          echo "Waiting for REST API..."
+          sleep 2
+        done
+
+        echo "REST API failed to start or cannot reach the database"
+        docker compose logs mysql
+        cat "$RUNNER_TEMP/api.log"
+        exit 1

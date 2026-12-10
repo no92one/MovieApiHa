@@ -9,7 +9,8 @@ public class UserRepository
 
     public UserRepository(IConfiguration configuration)
     {
-        _connectionString = "Server=localhost;Port=3306;Database=movie_api;User ID=root;Password=kurslosenord;";
+        _connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
     }
     
     public async Task<User> CreateUserAsync(

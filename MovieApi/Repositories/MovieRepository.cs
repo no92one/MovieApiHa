@@ -10,9 +10,10 @@ public class MovieRepository : IMovieRepository
 
     public MovieRepository(IConfiguration configuration)
     {
-        _connectionString = "Server=localhost;Port=3306;Database=movie_api;User ID=root;Password=kurslosenord;";
+        _connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("Connection string 'DefaultConnection' is not configured.");
     }
-    
+
     public async Task<List<Movie>> GetMoviesAsync()
     {
         List<Movie> movies = [];
@@ -44,7 +45,7 @@ public class MovieRepository : IMovieRepository
 
         return movies;
     }
-    
+
     public async Task<Movie?> GetMovieAsync(int id)
     {
         await using var connection =
@@ -78,7 +79,7 @@ public class MovieRepository : IMovieRepository
 
         return null;
     }
-    
+
     public async Task<Movie> CreateMovieAsync(CreateMovieDto data)
     {
         await using var connection =
@@ -109,7 +110,7 @@ public class MovieRepository : IMovieRepository
             data.ReleaseYear
         );
     }
-    
+
     public async Task<bool> DeleteMovieAsync(int id)
     {
         await using var connection =
@@ -128,7 +129,7 @@ public class MovieRepository : IMovieRepository
 
         return affectedRows > 0;
     }
-    
+
     public async Task<Movie?> UpdateMovieAsync(
         int id,
         UpdateMovieDto data)
@@ -159,7 +160,7 @@ public class MovieRepository : IMovieRepository
 
         return await GetMovieAsync(id);
     }
-    
+
     public async Task<Movie?> PatchMovieAsync(
         int id,
         PatchMovieDto data)
