@@ -9,6 +9,7 @@ on:
       - opened
       - synchronize
       - reopened
+      - closed
 
   workflow_dispatch:
 
@@ -322,7 +323,7 @@ jobs:
   # ==========================================
   deploy:
     needs: [ unit-tests, api-tests  ]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/publish'
+    if: success() && github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'publish'
     uses: ./.github/workflows/deploy.yml
     secrets:
       RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
