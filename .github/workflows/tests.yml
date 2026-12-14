@@ -9,7 +9,6 @@ on:
       - opened
       - synchronize
       - reopened
-      - closed
 
   workflow_dispatch:
 
@@ -322,9 +321,28 @@ jobs:
   # Deploy
   # ==========================================
   deploy:
-    needs: [ unit-tests, api-tests  ]
-    if: success() && github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'publish'
+    name: Deploy to Render
+
+    needs:
+      - secret-scan
+      - dependency-scan
+      - sast
+      - unit-tests
+      - api-tests
+      - overview
+
+    if: >-
+      success() &&
+      github.event_name == 'pull_request' &&
+      github.base_ref == 'publish' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    permissions:
+      contents: read
+      pull-requests: read
+
     uses: ./.github/workflows/deploy.yml
+
     secrets:
       RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
       RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
