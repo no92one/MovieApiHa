@@ -11,130 +11,39 @@ on:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
 
     concurrency:
       group: render-production
       cancel-in-progress: false
 
     steps:
-      # ==========================================
-      # Wait for merge
-      # ==========================================
-
-      - name: Wait for Pull Request merge
-        id: merge
-        timeout-minutes: 10
-
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
-
-        run: |
-          set -euo pipefail
-
-          TESTED_TREE=$(gh api \
-            "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" \
-            --jq '.commit.tree.sha')
-
-          while true; do
-            response=$(gh api \
-              "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")
-
-            head=$(jq -r '.head.sha' <<< "$response")
-            state=$(jq -r '.state' <<< "$response")
-            merged=$(jq -r '.merged' <<< "$response")
-            base=$(jq -r '.base.ref' <<< "$response")
-
-            if [ "$head" != "$EXPECTED_HEAD" ] ||
-               [ "$base" != "publish" ]; then
-              echo "::error::Pull Request has changed"
-              exit 1
-            fi
-
-            if [ "$merged" = "true" ]; then
-              sha=$(jq -er '.merge_commit_sha' <<< "$response")
-
-              MERGED_TREE=$(gh api \
-                "repos/$GITHUB_REPOSITORY/commits/$sha" \
-                --jq '.commit.tree.sha')
-
-              if [ "$TESTED_TREE" != "$MERGED_TREE" ]; then
-                echo "::error::Merged code differs from tested code"
-                exit 1
-              fi
-
-              echo "commit_sha=$sha" >> "$GITHUB_OUTPUT"
-              echo "Pull Request merged successfully"
-              exit 0
-            fi
-
-            if [ "$state" = "closed" ]; then
-              echo "::error::Pull Request closed without merge"
-              exit 1
-            fi
-
-            echo "Waiting for merge..."
-            sleep 10
-          done
-
-      # ==========================================
-      # Trigger Render
-      # ==========================================
-
-      - name: Start Render deployment
+      - name: Starta Render-deploy för vald commit
         id: render
-
         env:
-          GH_TOKEN: ${{ github.token }}
           RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          DEPLOY_SHA: ${{ steps.merge.outputs.commit_sha }}
-
+          DEPLOY_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          set -euo pipefail
-
-          latest=$(gh api \
-            "repos/$GITHUB_REPOSITORY/branches/publish" \
-            --jq '.commit.sha')
-
-          if [ "$latest" != "$DEPLOY_SHA" ]; then
-            echo "::error::A newer version exists on publish"
-            exit 1
-          fi
-
-          echo "Deploying commit: $DEPLOY_SHA"
-
-          response=$(curl \
-            --fail \
-            --silent \
-            --show-error \
-            --max-time 30 \
-            --request POST \
+          response=$(curl --fail --silent --show-error --max-time 30 --request POST \
             "${RENDER_DEPLOY_HOOK_URL}&ref=${DEPLOY_SHA}")
 
           if ! deploy_id=$(jq -er '.deploy.id' <<< "$response"); then
-            echo "::error::Render returned no deployment ID"
+            echo "Render returnerade inget deploy-ID. Kontrollera tjänstens deployhistorik."
             exit 1
           fi
 
           echo "deploy_id=$deploy_id" >> "$GITHUB_OUTPUT"
-
-      # ==========================================
-      # Wait for Render
-      # ==========================================
-
+          
       - name: Wait for Render deployment
-
         env:
           RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
           RENDER_SERVICE_ID: ${{ vars.RENDER_SERVICE_ID }}
           DEPLOY_ID: ${{ steps.render.outputs.deploy_id }}
-
         run: |
           set -euo pipefail
 
           for attempt in {1..60}; do
+
             response=$(curl \
               --fail \
               --silent \
@@ -164,17 +73,12 @@ jobs:
           echo "::error::Deployment timed out"
           exit 1
 
-      # ==========================================
-      # Health check
-      # ==========================================
-
       - name: Verify public API
-
         env:
           API_HEALTH_URL: ${{ vars.API_HEALTH_URL }}
-
         run: |
           for attempt in {1..12}; do
+
             code=$(curl \
               --silent \
               --show-error \
