@@ -43,7 +43,11 @@ app.MapGet("/api/health/db", async (
     IConfiguration configuration,
     ILogger<Program> logger) =>
 {
-    string connectionString = "Server=localhost;Port=3306;Database=movie_api;User ID=root;Password=kurslosenord;";
+    string connectionString = configuration
+                                  .GetConnectionString("DefaultConnection")
+                              ?? throw new InvalidOperationException(
+                                  "Database connection string is missing."
+                              );
 
     try
     {
